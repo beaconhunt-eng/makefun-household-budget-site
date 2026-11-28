@@ -1,0 +1,35 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Dashboard · Hearth Household Budget</title>
+<meta name="description" content="Hearth is a household budget site for the Maple Household: plan each month, track every transaction, pay bills on time and save toward goals — all offline, in the browser.">
+<link rel="stylesheet" href="style.css">
+</head>
+<body>
+<header class="site-header">
+  <div class="header-inner">
+    <a class="brand" href="#/">
+      <span class="brand-mark" aria-hidden="true">H</span>
+      <span class="brand-text"><strong>Hearth</strong><small>Household budget · November 2026</small></span>
+    </a>
+    <button id="navToggle" class="nav-toggle" type="button" aria-label="Open navigation" aria-expanded="false">Menu</button>
+    <nav id="siteNav" class="site-nav" aria-label="Main navigation">
+      <a class="nav-link" href="#/">Dashboard</a>
+      <a class="nav-link" href="#/budget">Budget planner</a>
+      <a class="nav-link" href="#/transactions">Transactions</a>
+      <a class="nav-link" href="#/goals">Savings goals</a>
+      <a class="nav-link" href="#/bills">Bills</a>
+      <a class="nav-link" href="#/insights">Insights</a>
+    </nav>
+  </div>
+</header>
+<main id="page" class="page"></main>
+<footer class="site-footer">
+  <p>Hearth keeps the Maple Household’s budget on this device only — nothing leaves the browser, and every figure is stored in local storage. Data can be reset any time.</p>
+  <p><button id="resetData" class="btn small" type="button">Reset data to November figures</button></p>
+</footer>
+<script type="module" src="main.js"></script>
+</body>
+</html>
