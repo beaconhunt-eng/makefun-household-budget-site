@@ -11,18 +11,27 @@ import { drawDonut, drawTrendBars } from './charts.js';
 import {
   renderDashboard, renderBudget, renderTransactions,
   renderGoals, renderBills, renderInsights,
+  renderSubscriptions, renderDebt, renderBackup,
 } from './views.js';
+import {
+  transactionsToCsv, csvToTransactions,
+  stateToBackupJson, backupJsonToState,
+} from './export.js';
 
 const state = loadState();
 let txnFilter = 'all';
+let txnMonth = 'all';
 
 const PAGES = {
   '/': { title: 'Dashboard', render: () => renderDashboard(state) },
   '/budget': { title: 'Budget planner', render: () => renderBudget(state) },
-  '/transactions': { title: 'Transactions', render: () => renderTransactions(state, txnFilter) },
+  '/transactions': { title: 'Transactions', render: () => renderTransactions(state, txnFilter, txnMonth) },
   '/goals': { title: 'Savings goals', render: () => renderGoals(state) },
   '/bills': { title: 'Bills', render: () => renderBills(state) },
   '/insights': { title: 'Insights', render: () => renderInsights(state) },
+  '/subscriptions': { title: 'Subscriptions', render: () => renderSubscriptions(state) },
+  '/debt': { title: 'Debt payoff', render: () => renderDebt(state) },
+  '/backup': { title: 'Backup & export', render: () => renderBackup(state) },
 };
 
 function currentRoute() {
@@ -62,9 +71,131 @@ function render() {
 
 function wirePage(route) {
   if (route === '/budget') wireBudget();
-  if (route === '/transactions') wireTransactions();
+  if (route === '/transactions') { wireTransactions(); wireBackup(); }
   if (route === '/goals') wireGoals();
   if (route === '/bills') wireBills();
+  if (route === '/subscriptions') wireSubscriptions();
+  if (route === '/debt') wireDebt();
+  if (route === '/backup') wireBackup();
+}
+
+// Download a text file the site just built: CSV, JSON or anything else.
+// The file is made in the browser from the household's own data.
+function downloadFile(filename, text, mime) {
+  const blob = new Blob([text], { type: mime });
+  const url = URL.createObjectURL(blob);
+  const link = document.createElement('a');
+  link.href = url;
+  link.download = filename;
+  document.body.appendChild(link);
+  link.click();
+  link.remove();
+  window.setTimeout(() => URL.revokeObjectURL(url), 1000);
+}
+
+function wireBackup() {
+  const csvButton = document.getElementById('exportCsv');
+  if (!csvButton) return;
+  csvButton.addEventListener('click', () => {
+    downloadFile('hearth-transactions.csv', transactionsToCsv(state.transactions), 'text/csv');
+  });
+  document.getElementById('exportJson').addEventListener('click', () => {
+    downloadFile('hearth-backup.json', stateToBackupJson(state), 'application/json');
+  });
+  document.getElementById('importForm').addEventListener('submit', (event) => {
+    event.preventDefault();
+    const status = document.getElementById('importStatus');
+    const input = document.getElementById('importFile');
+    const file = input.files && input.files[0];
+    if (!file) {
+      status.textContent = 'Choose a CSV or JSON file first.';
+      return;
+    }
+    const reader = new FileReader();
+    reader.onload = () => {
+      const text = String(reader.result || '');
+      if (file.name.toLowerCase().endsWith('.json') || text.trim().startsWith('{')) {
+        const restored = backupJsonToState(text);
+        if (!restored) {
+          status.textContent = 'That JSON file is not a Hearth backup — nothing was changed.';
+          return;
+        }
+        state.transactions = restored.transactions;
+        state.bills = restored.bills;
+        state.goals = restored.goals;
+        state.subscriptions = restored.subscriptions;
+        state.debts = restored.debts;
+        state.planned = restored.planned;
+        saveState(state);
+        status.textContent = 'Backup restored: ' + state.transactions.length + ' transactions, ' + state.bills.length + ' bills, ' + state.goals.length + ' goals.';
+        render();
+        document.getElementById('importStatus').textContent = status.textContent;
+        return;
+      }
+      const rows = csvToTransactions(text);
+      if (!rows.length) {
+        status.textContent = 'No usable transactions found in that CSV — nothing was changed.';
+        return;
+      }
+      rows.forEach((row, index) => { row.id = nextId(state, 't') + '-' + index; });
+      state.transactions = rows;
+      saveState(state);
+      render();
+      document.getElementById('importStatus').textContent = 'Imported ' + rows.length + ' transactions from the CSV.';
+    };
+    reader.onerror = () => {
+      status.textContent = 'That file could not be read — nothing was changed.';
+    };
+    reader.readAsText(file);
+  });
+}
+
+function wireSubscriptions() {
+  for (const button of document.querySelectorAll('[data-toggle-sub]')) {
+    button.addEventListener('click', () => {
+      const sub = state.subscriptions.find((s) => s.id === button.dataset.toggleSub);
+      if (!sub) return;
+      sub.active = !sub.active;
+      saveState(state);
+      render();
+    });
+  }
+  const form = document.getElementById('subForm');
+  form.addEventListener('submit', (event) => {
+    event.preventDefault();
+    const name = document.getElementById('subName').value.trim();
+    const amount = Math.round(Number(document.getElementById('subAmount').value) * 100) / 100;
+    const day = Math.min(28, Math.max(1, Math.round(Number(document.getElementById('subDay').value) || 1)));
+    if (!name || !(amount > 0)) return;
+    state.subscriptions.push({
+      id: nextId(state, 'sub'),
+      name,
+      detail: 'Added by the household',
+      amount,
+      renewDay: day,
+      category: document.getElementById('subCategory').value,
+      canCancel: document.getElementById('subCanCancel').value === 'yes',
+      active: true,
+    });
+    saveState(state);
+    render();
+  });
+}
+
+function wireDebt() {
+  for (const form of document.querySelectorAll('.debt-form')) {
+    form.addEventListener('submit', (event) => {
+      event.preventDefault();
+      const debt = state.debts.find((d) => d.id === form.dataset.debt);
+      if (!debt) return;
+      const payment = Math.max(1, Math.round(Number(form.querySelector('[data-debt-payment]').value) || 0));
+      const extra = Math.max(0, Math.round(Number(form.querySelector('[data-debt-extra]').value) || 0));
+      debt.payment = payment;
+      debt.extra = extra;
+      saveState(state);
+      render();
+    });
+  }
 }
 
 function wireBudget() {
@@ -83,6 +214,11 @@ function wireTransactions() {
   const filter = document.getElementById('txnFilter');
   filter.addEventListener('change', () => {
     txnFilter = filter.value;
+    render();
+  });
+  const monthFilter = document.getElementById('txnMonth');
+  monthFilter.addEventListener('change', () => {
+    txnMonth = monthFilter.value;
     render();
   });
   form.addEventListener('submit', (event) => {
@@ -191,9 +327,12 @@ document.getElementById('resetData').addEventListener('click', () => {
     state.transactions = fresh.transactions;
     state.bills = fresh.bills;
     state.goals = fresh.goals;
+    state.subscriptions = fresh.subscriptions;
+    state.debts = fresh.debts;
     state.planned = fresh.planned;
     saveState(state); // Persist the seed at once, so a reload shows it too.
     txnFilter = 'all';
+    txnMonth = 'all';
     render();
   }
 });

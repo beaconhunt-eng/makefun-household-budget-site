@@ -2,9 +2,13 @@
 // #page container; main.js swaps it in on every hash change and wires the
 // buttons afterwards. All figures come from store.js, so every page agrees.
 
-import { CATEGORIES, CURRENT_MONTH } from './data.js';
-import { totalIncome, totalSpent, spentByCategory, totalPlanned, unpaidBills } from './store.js';
+import { CATEGORIES, CURRENT_MONTH, CURRENT_MONTH_KEY } from './data.js';
+import {
+  totalIncome, totalSpent, spentByCategory, totalPlanned, unpaidBills,
+  monthSummaries, nextMonthProjection, subscriptionTotals,
+} from './store.js';
 import { money, percent, shortDate, escapeHtml } from './format.js';
+import { payoffPlan } from './debt.js';
 
 export function categoryById(id) {
   return CATEGORIES.find((c) => c.id === id) || { id, label: id, color: '#64748b' };
@@ -26,7 +30,7 @@ function summaryCards(state) {
   const saved = spentByCategory(state).savings || 0;
   const rate = income > 0 ? Math.round((saved / income) * 100) : 0;
   return (
-    '<section class="cards">' +
+    '<section class="cards stats">' +
     '<article class="card stat"><p class="stat-label">Income · ' + CURRENT_MONTH + '</p><p class="stat-value">' + money(income) + '</p><p class="stat-note">Salary + freelance work</p></article>' +
     '<article class="card stat"><p class="stat-label">Spent</p><p class="stat-value">' + money(spent) + '</p><p class="stat-note">' + percent(spent, income) + '% of income</p></article>' +
     '<article class="card stat"><p class="stat-label">Left to budget</p><p class="stat-value">' + money(left) + '</p><p class="stat-note">Income minus spending</p></article>' +
@@ -40,11 +44,25 @@ export function renderDashboard(state) {
   const slices = CATEGORIES.filter((c) => (spent[c.id] || 0) > 0)
     .map((c) => ({ label: c.label, value: spent[c.id], color: c.color }))
     .sort((a, b) => b.value - a.value);
-  const topRows = slices.slice(0, 5).map((s) => (
+  // The whole legend, every category with spending, in two columns so it
+  // fits beside the donut instead of running off the bottom of the screen.
+  const legendRows = slices.map((s) => (
     '<li class="legend-row"><span class="dot" style="background:' + s.color + '"></span>' +
     '<span class="legend-name">' + s.label + '</span>' +
     '<span class="legend-value">' + money(s.value) + '</span></li>'
   )).join('');
+  // At a glance: the four facts worth knowing before anything else, each
+  // counted live from this month's figures.
+  const everyday = CATEGORIES
+    .filter((c) => c.id !== 'housing' && c.id !== 'savings')
+    .map((c) => ({ label: c.label, value: spent[c.id] || 0 }))
+    .sort((a, b) => b.value - a.value)[0];
+  const novemberTxns = state.transactions.filter((t) => t.date.startsWith(CURRENT_MONTH_KEY));
+  const largest = [...novemberTxns]
+    .filter((t) => t.type === 'expense')
+    .sort((a, b) => b.amount - a.amount)[0];
+  const dueNext = unpaidBills(state)[0];
+  const closest = [...state.goals].sort((a, b) => (b.saved / b.target) - (a.saved / a.target))[0];
   const upcoming = unpaidBills(state).map((b) => (
     '<li class="bill-line"><span>' + escapeHtml(b.name) + '</span><span><strong>' + money(b.amount) + '</strong> · due Nov ' + b.dueDay + '</span></li>'
   )).join('') || '<li class="bill-line">All bills are paid for this month.</li>';
@@ -62,19 +80,25 @@ export function renderDashboard(state) {
   )).join('');
   return (
     '<h1>Good evening, Maple Household</h1>' +
-    '<p class="lede">Here is where November stands: what came in, what went out, and what is left for the rest of the month.</p>' +
+    '<p class="lede">November so far: what came in, what went out, and what is left.</p>' +
     summaryCards(state) +
-    '<section class="grid-two">' +
+    '<section class="card glance" aria-label="November at a glance"><ul class="glance-list">' +
+    '<li><span class="glance-label">Biggest everyday spend</span><strong>' + everyday.label + ' · ' + money(everyday.value) + '</strong></li>' +
+    '<li><span class="glance-label">Largest single payment</span><strong>' + escapeHtml(largest.description) + ' · ' + money(largest.amount) + '</strong></li>' +
+    '<li><span class="glance-label">Bill still to pay</span><strong>' + (dueNext ? escapeHtml(dueNext.name) + ' · ' + money(dueNext.amount) + ' · due Nov ' + dueNext.dueDay : 'None — all bills paid') + '</strong></li>' +
+    '<li><span class="glance-label">Goal closest to done</span><strong>' + escapeHtml(closest.name) + ' · ' + percent(closest.saved, closest.target) + '% · ' + money(closest.target - closest.saved) + ' to go</strong></li>' +
+    '</ul></section>' +
+    '<section class="grid-two dash-main">' +
     '<article class="card"><h2>Spending by category</h2>' +
-    '<canvas id="donutChart" class="chart donut" width="320" height="240" aria-label="Donut chart of spending by category"></canvas>' +
-    '<ul class="legend">' + topRows + '</ul></article>' +
+    '<div class="donut-wrap"><canvas id="donutChart" class="chart donut compact" width="300" height="190" aria-label="Donut chart of spending by category"></canvas>' +
+    '<ul class="legend two-col">' + legendRows + '</ul></div></article>' +
     '<article class="card"><h2>Coming up</h2><h3>Bills still to pay</h3>' +
     '<ul class="plain">' + upcoming + '</ul>' +
     '<h3>Savings goals</h3><ul class="plain">' + goalPeek + '</ul>' +
     '<p><a class="btn" href="#/bills">See all bills</a> <a class="btn" href="#/goals">See all goals</a></p></article>' +
     '</section>' +
     '<section class="card"><h2>Recent transactions</h2><ul class="plain">' + recent + '</ul>' +
-    '<p><a class="btn" href="#/transactions">All transactions</a></p></section>'
+    '<p><a class="btn" href="#/transactions">All ' + state.transactions.length + ' transactions · Sep – Nov</a></p></section>'
   );
 }
 
@@ -109,16 +133,26 @@ export function renderBudget(state) {
   );
 }
 
-export function renderTransactions(state, filter) {
+export function renderTransactions(state, filter, month) {
   const categories = CATEGORIES.filter((c) => c.id !== 'savings' || true);
   const options = ['all', ...CATEGORIES.map((c) => c.id), 'income']
     .map((id) => {
       const label = id === 'all' ? 'All categories' : id === 'income' ? 'Income' : categoryById(id).label;
       return '<option value="' + id + '"' + (filter === id ? ' selected' : '') + '>' + label + '</option>';
     }).join('');
+  const monthOptions = [['all', 'All months'], ['2026-09', 'September 2026'], ['2026-10', 'October 2026'], ['2026-11', 'November 2026']]
+    .map(([value, label]) => '<option value="' + value + '"' + (month === value ? ' selected' : '') + '>' + label + '</option>').join('');
   const formOptions = CATEGORIES.map((c) => '<option value="' + c.id + '">' + c.label + '</option>').join('') +
     '<option value="income">Income</option>';
+  const summaries = monthSummaries(state);
+  const summaryRows = summaries.map((m) => (
+    '<tr><td>' + m.label + ' 2026</td><td>' + m.count + '</td><td>' + money(m.income) + '</td><td>' + money(m.spent) + '</td><td>' + money(m.left) + '</td></tr>'
+  )).join('');
+  const summaryTotal = summaries.reduce((acc, m) => ({
+    income: acc.income + m.income, spent: acc.spent + m.spent, left: acc.left + m.left, count: acc.count + m.count,
+  }), { income: 0, spent: 0, left: 0, count: 0 });
   let list = [...state.transactions].sort((a, b) => (a.date < b.date ? 1 : -1));
+  if (month && month !== 'all') list = list.filter((t) => t.date.startsWith(month));
   if (filter === 'income') list = list.filter((t) => t.type === 'income');
   else if (filter && filter !== 'all') list = list.filter((t) => t.category === filter);
   const rows = list.map((t) => (
@@ -132,22 +166,43 @@ export function renderTransactions(state, filter) {
   const shownIncome = list.filter((t) => t.type === 'income').reduce((s, t) => s + Number(t.amount), 0);
   return (
     '<h1>Transactions</h1>' +
-    '<p class="lede">Every dollar in and out for November. Add a new one, fix a mistake, or filter the list — the dashboard totals change with every edit.</p>' +
+    '<p class="lede">Every dollar in and out for September, October and November — ' + state.transactions.length + ' transactions in all. Add a new one, fix a mistake, or filter the list — the dashboard totals change with every edit.</p>' +
+    '<section class="card"><h2>Three months at a glance</h2>' +
+    '<div class="table-wrap"><table class="txn-table"><thead><tr><th>Month</th><th>Transactions</th><th>Income</th><th>Spent</th><th>Left</th></tr></thead><tbody>' +
+    summaryRows +
+    '<tr><td><strong>Sep – Nov total</strong></td><td><strong>' + summaryTotal.count + '</strong></td><td><strong>' + money(summaryTotal.income) + '</strong></td><td><strong>' + money(summaryTotal.spent) + '</strong></td><td><strong>' + money(summaryTotal.left) + '</strong></td></tr>' +
+    '</tbody></table></div>' +
+    '<p class="hint">September and October are closed months; November is still in progress. Every figure here is counted from the rows below.</p></section>' +
     '<section class="card"><h2>Add a transaction</h2>' +
     '<form id="txnForm" class="form-grid">' +
     '<input type="hidden" id="txnId" value="">' +
     '<label>Date<input id="txnDate" type="date" value="2026-11-28" required></label>' +
-    '<label>Description<input id="txnDesc" type="text" placeholder="e.g. Weekly shop — GreenMart" maxlength="80" required></label>' +
+    '<label class="wide">Description<input id="txnDesc" type="text" placeholder="e.g. Weekly shop — GreenMart" maxlength="80" required></label>' +
     '<label>Category<select id="txnCategory">' + formOptions + '</select></label>' +
     '<label>Amount ($)<input id="txnAmount" type="number" min="0.01" step="0.01" placeholder="0.00" required></label>' +
     '<span class="form-actions"><button class="btn primary" type="submit" id="txnSubmit">Add transaction</button> ' +
     '<button class="btn" type="button" id="txnCancel" hidden>Cancel edit</button></span>' +
     '</form></section>' +
     '<section class="card"><div class="toolbar"><h2>' + list.length + ' transactions</h2>' +
-    '<label>Filter <select id="txnFilter">' + options + '</select></label></div>' +
+    '<span class="toolbar-filters"><label>Month <select id="txnMonth">' + monthOptions + '</select></label>' +
+    '<label>Filter <select id="txnFilter">' + options + '</select></label></span></div>' +
     '<p class="hint">Showing ' + money(shownIncome) + ' in · ' + money(shownSpent) + ' out.</p>' +
     '<div class="table-wrap"><table class="txn-table"><thead><tr><th>Date</th><th>Description</th><th>Category</th><th>Amount</th><th></th></tr></thead><tbody>' +
-    rows + '</tbody></table></div></section>'
+    rows + '</tbody></table></div></section>' +
+    backupCardHtml(state)
+  );
+}
+
+export function backupCardHtml(state) {
+  return (
+    '<section class="card"><h2>Backup &amp; export</h2>' +
+    '<p class="lede">Take the household’s data with you, or bring it back. The CSV holds all ' + state.transactions.length + ' transactions; the JSON backup holds everything — transactions, bills, goals, subscriptions, debts and planned budgets.</p>' +
+    '<p><button class="btn primary" type="button" id="exportCsv">Download transactions (CSV)</button> ' +
+    '<button class="btn" type="button" id="exportJson">Download full backup (JSON)</button></p>' +
+    '<form id="importForm" class="import-form"><label>Restore from a file ' +
+    '<input id="importFile" type="file" accept=".csv,.json,application/json,text/csv"></label> ' +
+    '<button class="btn" type="submit">Import file</button></form>' +
+    '<p class="hint" id="importStatus" role="status">Importing a CSV replaces the transaction list; importing a JSON backup restores the whole household.</p></section>'
   );
 }
 
@@ -215,6 +270,8 @@ export function renderInsights(state) {
   const slices = CATEGORIES.filter((c) => (spent[c.id] || 0) > 0)
     .map((c) => ({ label: c.label, value: spent[c.id], color: c.color }))
     .sort((a, b) => b.value - a.value);
+  const projection = nextMonthProjection(state);
+  const averages = monthSummaries(state).slice(-3);
   const tableRows = CATEGORIES.map((c) => {
     const actual = spent[c.id] || 0;
     const planned = state.planned[c.id];
@@ -236,7 +293,13 @@ export function renderInsights(state) {
   const tipList = tips.map((t) => '<li>' + escapeHtml(t) + '</li>').join('');
   return (
     '<h1>Insights</h1>' +
-    '<p class="lede">Where the money actually goes, and how November compares with the five months before it.</p>' +
+    '<p class="lede">Where the money actually goes, how November compares with the five months before it, and what December is likely to look like if the last three months keep their pace.</p>' +
+    '<section class="cards stats">' +
+    '<article class="card stat"><p class="stat-label">December income · projected</p><p class="stat-value">' + money(projection.income) + '</p><p class="stat-note">Average of Sep – Nov</p></article>' +
+    '<article class="card stat"><p class="stat-label">December spending · projected</p><p class="stat-value">' + money(projection.spent) + '</p><p class="stat-note">Average of Sep – Nov</p></article>' +
+    '<article class="card stat"><p class="stat-label">December left · projected</p><p class="stat-value">' + money(projection.left) + '</p><p class="stat-note">Income minus spending</p></article>' +
+    '<article class="card stat"><p class="stat-label">3-month average spending</p><p class="stat-value">' + money(projection.spent) + '</p><p class="stat-note">Sep ' + money(averages[0].spent) + ' · Oct ' + money(averages[1].spent) + ' · Nov ' + money(averages[2].spent) + '</p></article>' +
+    '</section>' +
     '<section class="grid-two">' +
     '<article class="card"><h2>Spending by category</h2>' +
     '<canvas id="donutChart" class="chart donut" width="320" height="240" aria-label="Donut chart of spending by category"></canvas>' +
@@ -246,11 +309,96 @@ export function renderInsights(state) {
     )).join('') + '</ul></article>' +
     '<article class="card"><h2>Income vs spending · Jun – Nov</h2>' +
     '<canvas id="trendChart" class="chart bars" width="520" height="260" aria-label="Bar chart of income and spending for June to November"></canvas>' +
-    '<p class="hint">Green bars are income, amber bars are spending. November is the month in progress.</p></article>' +
+    '<p class="hint">Green bars are income, amber bars are spending. September, October and November are counted from the transaction ledger; June to August are the household’s earlier months.</p></article>' +
     '</section>' +
     '<section class="card"><h2>Plan vs actual, every category</h2>' +
     '<div class="table-wrap"><table class="txn-table"><thead><tr><th>Category</th><th>Actual</th><th>Planned</th><th>Used</th></tr></thead><tbody>' +
     tableRows + '</tbody></table></div></section>' +
     '<section class="card"><h2>Three things worth doing</h2><ol class="tips">' + tipList + '</ol></section>'
+  );
+}
+
+export function renderSubscriptions(state) {
+  const totals = subscriptionTotals(state);
+  const subOptions = CATEGORIES.map((c) => '<option value="' + c.id + '">' + c.label + '</option>').join('');
+  const rows = [...state.subscriptions].sort((a, b) => b.amount - a.amount).map((s) => (
+    '<tr><td><strong>' + escapeHtml(s.name) + '</strong><br><span class="hint">' + escapeHtml(s.detail) + '</span></td>' +
+    '<td>' + categoryById(s.category).label + '</td>' +
+    '<td>' + money(s.amount) + ' / mo</td><td>Day ' + s.renewDay + '</td>' +
+    '<td>' + (s.canCancel ? '<span class="pill due">Could cancel</span>' : '<span class="pill paid">Keep</span>') + '</td>' +
+    '<td><span class="pill ' + (s.active ? 'paid' : 'due') + '">' + (s.active ? 'Active' : 'Cancelled') + '</span></td>' +
+    '<td class="row-actions"><button class="btn small" data-toggle-sub="' + s.id + '">' + (s.active ? 'Cancel' : 'Keep again') + '</button></td></tr>'
+  )).join('');
+  return (
+    '<h1>Subscriptions</h1>' +
+    '<p class="lede">Every monthly subscription the household pays for, what each one costs, and which ones could go. Cancelling one takes it out of the monthly total right away.</p>' +
+    '<section class="cards stats">' +
+    '<article class="card stat"><p class="stat-label">Subscriptions a month</p><p class="stat-value">' + money(totals.monthly) + '</p><p class="stat-note">' + totals.count + ' active subscriptions</p></article>' +
+    '<article class="card stat"><p class="stat-label">Subscriptions a year</p><p class="stat-value">' + money(totals.yearly) + '</p><p class="stat-note">Monthly cost × 12</p></article>' +
+    '<article class="card stat"><p class="stat-label">Could cancel</p><p class="stat-value">' + money(totals.cancellable) + ' / mo</p><p class="stat-note">' + money(totals.cancellableYearly) + ' a year</p></article>' +
+    '<article class="card stat"><p class="stat-label">Already saved by cancelling</p><p class="stat-value">' + money(totals.savedByCancelling) + ' / mo</p><p class="stat-note">Cancelled subscriptions</p></article>' +
+    '</section>' +
+    '<section class="card"><div class="table-wrap"><table class="txn-table"><thead><tr><th>Subscription</th><th>Category</th><th>Cost</th><th>Renews</th><th>Verdict</th><th>Status</th><th></th></tr></thead><tbody>' +
+    rows + '</tbody></table></div>' +
+    '<p class="hint">FitTrack Pro, PhotoVault and LinguaLearn are marked “could cancel”: together they cost ' + money(totals.cancellable) + ' a month, ' + money(totals.cancellableYearly) + ' a year, for things the household barely uses.</p></section>' +
+    '<section class="card"><h2>Add a subscription</h2>' +
+    '<form id="subForm" class="form-grid">' +
+    '<label class="wide">Name<input id="subName" type="text" placeholder="e.g. TuneWave Music" maxlength="60" required></label>' +
+    '<label>Cost ($ / month)<input id="subAmount" type="number" min="0.01" step="0.01" placeholder="0.00" required></label>' +
+    '<label>Renews (day)<input id="subDay" type="number" min="1" max="28" value="1" required></label>' +
+    '<label>Category<select id="subCategory">' + subOptions + '</select></label>' +
+    '<label>Could cancel?<select id="subCanCancel"><option value="no">No — keep it</option><option value="yes">Yes — could cancel</option></select></label>' +
+    '<span class="form-actions"><button class="btn primary" type="submit">Add subscription</button></span></form></section>'
+  );
+}
+
+export function renderDebt(state) {
+  const totalBalance = state.debts.reduce((s, d) => s + Number(d.balance), 0);
+  const totalPayment = state.debts.reduce((s, d) => s + Number(d.payment), 0);
+  const cards = state.debts.map((d) => {
+    const extra = d.extra || 0;
+    const plan = payoffPlan(d.balance, d.apr, d.payment, extra);
+    const baseLine = plan.base.never
+      ? '<p class="debt-warn">This payment never clears the debt — it does not cover the monthly interest of ' + money(d.balance * d.apr / 100 / 12) + '. Raise the payment.</p>'
+      : '<p class="debt-result">Debt-free in <strong>' + plan.base.months + ' months</strong> · interest still to pay <strong>' + money(plan.base.totalInterest) + '</strong> · total paid <strong>' + money(plan.base.totalPaid) + '</strong></p>';
+    const extraLine = (!plan.base.never && extra > 0)
+      ? '<p class="debt-result">With +' + money(extra) + ' a month: debt-free in <strong>' + plan.boosted.months + ' months</strong> · interest <strong>' + money(plan.boosted.totalInterest) + '</strong> · saves <strong>' + money(plan.interestSaved) + '</strong> and <strong>' + plan.monthsSaved + ' months</strong>.</p>'
+      : '';
+    return (
+      '<article class="card debt-card"><h3>' + escapeHtml(d.name) + '</h3>' +
+      '<p class="goal-note">' + escapeHtml(d.note) + '</p>' +
+      '<p class="goal-amounts">Owed <strong>' + money(d.balance) + '</strong> · APR <strong>' + d.apr + '%</strong> · paying <strong>' + money(d.payment) + ' / month</strong></p>' +
+      '<form class="debt-form" data-debt="' + d.id + '">' +
+      '<label>Monthly payment ($)<input type="number" min="1" step="1" value="' + d.payment + '" data-debt-payment required></label>' +
+      '<label>Extra per month ($)<input type="number" min="0" step="5" value="' + extra + '" data-debt-extra></label>' +
+      '<span class="form-actions"><button class="btn primary small" type="submit">Recalculate</button></span></form>' +
+      baseLine + extraLine + '</article>'
+    );
+  }).join('');
+  const totalInterest = state.debts.reduce((s, d) => s + payoffPlan(d.balance, d.apr, d.payment, 0).base.totalInterest, 0);
+  return (
+    '<h1>Debt payoff</h1>' +
+    '<p class="lede">What the household owes, what it costs to carry, and how much faster an extra payment clears it. Change any payment — the months and the interest update at once.</p>' +
+    '<section class="cards stats">' +
+    '<article class="card stat"><p class="stat-label">Total owed</p><p class="stat-value">' + money(totalBalance) + '</p><p class="stat-note">' + state.debts.length + ' debts</p></article>' +
+    '<article class="card stat"><p class="stat-label">Paying each month</p><p class="stat-value">' + money(totalPayment) + '</p><p class="stat-note">Across all debts</p></article>' +
+    '<article class="card stat"><p class="stat-label">Interest still to pay</p><p class="stat-value">' + money(totalInterest) + '</p><p class="stat-note">At the current payments</p></article>' +
+    '</section>' +
+    '<section class="grid-two">' + cards + '</section>' +
+    '<section class="card"><h2>How it is worked out</h2>' +
+    '<p>Each month the debt grows by one month of interest — the APR divided by 12 — and shrinks by the payment. The last payment is only what is still owed, so the total paid is the balance plus the interest actually charged. Paying the credit card first saves the most, because its rate (' + state.debts[0].apr + '%) is more than twice the loan’s.</p></section>'
+  );
+}
+
+export function renderBackup(state) {
+  return (
+    '<h1>Backup &amp; export</h1>' +
+    '<p class="lede">The household’s data lives in this browser. Download it to keep a copy, or restore it on another device — nothing is ever sent anywhere.</p>' +
+    '<section class="cards stats">' +
+    '<article class="card stat"><p class="stat-label">Transactions</p><p class="stat-value">' + state.transactions.length + '</p><p class="stat-note">Sep – Nov 2026</p></article>' +
+    '<article class="card stat"><p class="stat-label">Bills · Goals</p><p class="stat-value">' + state.bills.length + ' · ' + state.goals.length + '</p><p class="stat-note">Recurring bills · savings goals</p></article>' +
+    '<article class="card stat"><p class="stat-label">Subscriptions · Debts</p><p class="stat-value">' + state.subscriptions.length + ' · ' + state.debts.length + '</p><p class="stat-note">Tracked subscriptions · debts</p></article>' +
+    '</section>' +
+    backupCardHtml(state)
   );
 }
