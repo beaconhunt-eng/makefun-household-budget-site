@@ -17,6 +17,8 @@ import {
   transactionsToCsv, csvToTransactions,
   stateToBackupJson, backupJsonToState,
 } from './export.js';
+import { whatIf } from './whatif.js';
+import { money } from './format.js';
 
 const state = loadState();
 let txnFilter = 'all';
@@ -74,6 +76,7 @@ function wirePage(route) {
   if (route === '/transactions') { wireTransactions(); wireBackup(); }
   if (route === '/goals') wireGoals();
   if (route === '/bills') wireBills();
+  if (route === '/insights') wireInsights();
   if (route === '/subscriptions') wireSubscriptions();
   if (route === '/debt') wireDebt();
   if (route === '/backup') wireBackup();
@@ -100,6 +103,14 @@ function wireBackup() {
     downloadFile('hearth-transactions.csv', transactionsToCsv(state.transactions), 'text/csv');
   });
   document.getElementById('exportJson').addEventListener('click', () => {
+    downloadFile('hearth-backup.json', stateToBackupJson(state), 'application/json');
+  });
+  const csvTop = document.getElementById('exportCsvTop');
+  if (csvTop) csvTop.addEventListener('click', () => {
+    downloadFile('hearth-transactions.csv', transactionsToCsv(state.transactions), 'text/csv');
+  });
+  const jsonTop = document.getElementById('exportJsonTop');
+  if (jsonTop) jsonTop.addEventListener('click', () => {
     downloadFile('hearth-backup.json', stateToBackupJson(state), 'application/json');
   });
   document.getElementById('importForm').addEventListener('submit', (event) => {
@@ -196,6 +207,27 @@ function wireDebt() {
       render();
     });
   }
+}
+
+function wireInsights() {
+  const diningSlider = document.getElementById('whatifDining');
+  if (!diningSlider) return;
+  const entSlider = document.getElementById('whatifEnt');
+  const goalSelect = document.getElementById('whatifGoal');
+  const result = document.getElementById('whatifResult');
+  const spent = spentByCategory(state);
+  const update = () => {
+    const diningPct = Number(diningSlider.value);
+    const entPct = Number(entSlider.value);
+    const goal = state.goals.find((g) => g.id === goalSelect.value) || state.goals[0];
+    const cut = whatIf(spent.dining || 0, spent.entertainment || 0, diningPct, entPct, goal);
+    document.getElementById('whatifDiningVal').textContent = diningPct + '%';
+    document.getElementById('whatifEntVal').textContent = entPct + '%';
+    result.textContent = 'Save ' + money(cut.savedMonthly) + ' a month (' + money(cut.savedYearly) + ' a year). At ' + money(cut.newMonthlySaving) + ' a month toward the ' + goal.name + ', it is done in ' + cut.newMonths + ' months instead of ' + cut.baseMonths + ' — ' + (cut.monthsSooner === 1 ? '1 month' : cut.monthsSooner + ' months') + ' sooner.';
+  };
+  diningSlider.addEventListener('input', update);
+  entSlider.addEventListener('input', update);
+  goalSelect.addEventListener('change', update);
 }
 
 function wireBudget() {

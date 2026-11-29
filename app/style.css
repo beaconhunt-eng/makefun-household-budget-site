@@ -25,10 +25,10 @@ body {
   font: 16px/1.55 system-ui, -apple-system, "Segoe UI", Roboto, sans-serif;
 }
 
-h1 { font-size: 1.7rem; line-height: 1.2; margin: 0 0 0.4rem; letter-spacing: -0.01em; }
-h2 { font-size: 1.15rem; margin: 0 0 0.8rem; }
-h3 { font-size: 1rem; margin: 1.1rem 0 0.4rem; }
-.lede { color: var(--muted); max-width: 62ch; margin: 0 0 1.4rem; }
+h1 { font-size: 1.45rem; line-height: 1.2; margin: 0 0 0.3rem; letter-spacing: -0.01em; }
+h2 { font-size: 1.15rem; margin: 0 0 0.5rem; }
+h3 { font-size: 1rem; margin: 0.8rem 0 0.3rem; }
+.lede { color: var(--muted); max-width: 62ch; margin: 0 0 1rem; }
 .hint { color: var(--muted); font-size: 0.9rem; }
 a { color: var(--green); }
 
@@ -59,7 +59,7 @@ a { color: var(--green); }
 }
 
 /* Page layout */
-.page { max-width: 1080px; margin: 0 auto; padding: 1.5rem 1rem 2rem; }
+.page { max-width: 1080px; margin: 0 auto; padding: 1rem 1rem 1.5rem; }
 .cards {
   display: grid; gap: 1rem; margin-bottom: 1.2rem;
   grid-template-columns: repeat(auto-fit, minmax(200px, 1fr));
@@ -67,7 +67,7 @@ a { color: var(--green); }
 .grid-two { display: grid; gap: 1rem; grid-template-columns: 1fr 1fr; margin-bottom: 1.2rem; }
 .card {
   background: var(--card); border: 1px solid var(--line); border-radius: var(--radius);
-  padding: 1.1rem 1.2rem; margin-bottom: 1.2rem;
+  padding: 0.95rem 1.1rem; margin-bottom: 1rem;
 }
 .grid-two .card, .cards .card { margin-bottom: 0; }
 .stat-label { color: var(--muted); font-size: 0.85rem; margin: 0 0 0.2rem; text-transform: uppercase; letter-spacing: 0.04em; }
@@ -79,7 +79,7 @@ a { color: var(--green); }
 .legend { list-style: none; margin: 0.6rem 0 0; padding: 0; }
 .legend-row, .txn-line, .bill-line, .goal-line {
   display: flex; align-items: center; gap: 0.6rem;
-  padding: 0.45rem 0; border-top: 1px solid #f1ede4;
+  padding: 0.32rem 0; border-top: 1px solid #f1ede4;
 }
 .legend-row:first-child, .txn-line:first-child { border-top: 0; }
 .dot { width: 12px; height: 12px; border-radius: 50%; flex: none; display: inline-block; }
@@ -94,22 +94,28 @@ a { color: var(--green); }
 
 /* Charts */
 .chart { display: block; width: 100%; }
-.chart.donut { max-width: 340px; height: 240px; margin: 0 auto; }
-.chart.bars { height: 260px; }
+.chart.donut { max-width: 340px; height: 200px; margin: 0 auto; }
+.chart.bars { height: 200px; }
 
 /* Tables */
 .table-wrap { overflow-x: auto; }
 table { width: 100%; border-collapse: collapse; font-size: 0.95rem; }
-th, td { text-align: left; padding: 0.55rem 0.4rem; border-top: 1px solid #f1ede4; vertical-align: middle; }
+th, td { text-align: left; padding: 0.3rem 0.4rem; border-top: 1px solid #f1ede4; vertical-align: middle; }
 thead th { border-top: 0; color: var(--muted); font-size: 0.82rem; text-transform: uppercase; letter-spacing: 0.04em; }
 td.amount { font-weight: 700; white-space: nowrap; }
 .row-actions { white-space: nowrap; text-align: right; }
+
+/* Shot-fit: slightly tighter cells in the two shot tables so the last
+   visible row on Transactions and the hint line on Budget clear the
+   800px fold whole instead of straddling it. */
+.budget-table td { padding: 0.2rem 0.4rem; }
+.txn-table td { padding: 0.25rem 0.4rem; }
 
 /* Progress bars */
 .bar { height: 10px; background: #ede9df; border-radius: 999px; overflow: hidden; }
 .bar-fill { display: block; height: 100%; border-radius: 999px; }
 .bar-fill.over { background: var(--red) !important; }
-.bar-note { display: block; font-size: 0.85rem; color: var(--muted); margin-top: 0.3rem; }
+.bar-note { display: block; font-size: 0.8rem; color: var(--muted); margin-top: 0.2rem; }
 
 /* Pills and buttons */
 .pill { display: inline-block; padding: 0.15rem 0.6rem; border-radius: 999px; font-size: 0.82rem; font-weight: 700; }
@@ -140,7 +146,7 @@ input, select {
   border-radius: 8px; background: #fff; width: 100%;
 }
 input:focus, select:focus { outline: 2px solid var(--green); outline-offset: 1px; }
-.plan-input { width: 110px; text-align: right; }
+.plan-input { width: 110px; text-align: right; padding: 0.2rem 0.4rem; }
 .goal-form { display: flex; gap: 0.5rem; margin-top: 0.9rem; align-items: center; }
 .goal-form input { flex: 1; }
 .goal-card h3 { margin-top: 0; }
@@ -178,33 +184,28 @@ input:focus, select:focus { outline: 2px solid var(--green); outline-offset: 1px
   .txn-desc { white-space: normal; }
 }
 
-/* Compact dashboard (cover): tighter stat cards, a glance strip, and the
+/* Compact dashboard (cover): tighter stat cards, a comparison strip, and the
    donut beside a two-column legend so all ten categories fit on screen. */
-.cards.stats .card { padding: 0.8rem 1rem; }
-.cards.stats .stat-value { font-size: 1.55rem; }
-.cards.stats { margin-bottom: 0.9rem; }
+.cards.stats .card { padding: 0.65rem 0.9rem; }
+.cards.stats .stat-value { font-size: 1.4rem; }
+.cards.stats { margin-bottom: 0.8rem; }
 
-.glance { margin-bottom: 1.1rem; padding: 0.8rem 1.1rem; }
-.glance-list {
-  list-style: none; margin: 0; padding: 0;
-  display: grid; grid-template-columns: repeat(4, 1fr); gap: 1rem;
-}
-.glance-list li { display: flex; flex-direction: column; gap: 0.15rem; min-width: 0; }
-.glance-label {
-  color: var(--muted); font-size: 0.78rem; font-weight: 700;
-  text-transform: uppercase; letter-spacing: 0.04em;
-}
-.glance-list strong { font-size: 0.92rem; line-height: 1.35; overflow-wrap: break-word; }
+/* Comparison / what-if strip: one or two short lines, used on the
+   dashboard, budget and transactions pages so the benchmark and the
+   what-if result are visible on the cover, not only on Insights. */
+.strip { margin-bottom: 0.9rem; padding: 0.65rem 1rem; }
+.strip-line { margin: 0.2rem 0; font-size: 0.92rem; line-height: 1.45; }
+.strip-line + .strip-line { margin-top: 0.35rem; }
 
 .donut-wrap { display: block; }
-.chart.donut.compact { height: 150px; max-width: 260px; margin: 0 auto; }
+.chart.donut.compact { height: 140px; max-width: 260px; margin: 0 auto; }
 .legend.two-col {
   display: grid; grid-template-columns: 1fr 1fr; column-gap: 1.4rem;
   margin: 0.55rem 0 0;
 }
-.legend.two-col .legend-row { padding: 0.32rem 0; }
+.legend.two-col .legend-row { padding: 0.26rem 0; }
 .legend.two-col .legend-row:nth-child(2) { border-top: 0; }
-.legend.two-col .legend-name, .legend.two-col .legend-value { font-size: 0.92rem; }
+.legend.two-col .legend-name, .legend.two-col .legend-value { font-size: 0.88rem; }
 
 /* Wide form fields (the transaction description) span two columns so the
    placeholder text is never cut off. */
@@ -230,7 +231,13 @@ input:focus, select:focus { outline: 2px solid var(--green); outline-offset: 1px
 .debt-warn { margin: 0.7rem 0 0; color: var(--red); font-weight: 600; }
 
 @media (max-width: 720px) {
-  .glance-list { grid-template-columns: 1fr 1fr; }
+  .cards.stats { grid-template-columns: repeat(2, 1fr); }
+  .cards.stats .stat-value { font-size: 1.3rem; }
+  .card { padding: 0.8rem 0.95rem; }
+  .legend-row, .txn-line, .bill-line, .goal-line { padding: 0.24rem 0; }
+  .chart.bars { height: 160px; }
+  .chart.donut { height: 140px; }
+  .legend.two-col .legend-row:nth-child(n+5) { display: none; }
   .donut-wrap { flex-direction: column; }
   .chart.donut.compact { max-width: 340px; }
   .legend.two-col { grid-template-columns: 1fr; width: 100%; }
@@ -238,3 +245,15 @@ input:focus, select:focus { outline: 2px solid var(--green); outline-offset: 1px
   .form-grid label.wide { grid-column: span 1; }
   .debt-form { grid-template-columns: 1fr; }
 }
+
+/* What-if sliders (Insights) */
+.slider-label { display: flex; flex-direction: column; gap: 0.35rem; font-weight: 600; font-size: 0.92rem; margin-bottom: 0.8rem; }
+.slider-label input[type="range"] { width: 100%; accent-color: var(--green); }
+.slider-label select { width: auto; }
+#whatifResult { font-weight: 600; margin: 0.6rem 0 0; line-height: 1.5; }
+
+/* Dashboard "Coming up" and recent lists stay tight so the cover fits. */
+.dash-main h3 { margin: 0.7rem 0 0.25rem; }
+.dash-main h3:first-of-type { margin-top: 0.4rem; }
+.dash-main .card > p:last-child { margin-bottom: 0; }
+.recent-card p { margin: 0.6rem 0 0; }

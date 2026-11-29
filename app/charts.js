@@ -57,7 +57,7 @@ export function drawDonut(canvas, slices) {
   ctx.textAlign = 'center';
   ctx.fillText(moneyShort(total), cx, cy - 2);
   ctx.fillStyle = '#64748b';
-  ctx.font = '500 12px system-ui, sans-serif';
+  ctx.font = '500 11px system-ui, sans-serif';
   ctx.fillText('spent in Nov', cx, cy + 16);
 }
 

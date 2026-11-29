@@ -9,6 +9,7 @@ import {
 } from './store.js';
 import { money, percent, shortDate, escapeHtml } from './format.js';
 import { payoffPlan } from './debt.js';
+import { whatIf, BASE_MONTHLY_SAVING } from './whatif.js';
 
 export function categoryById(id) {
   return CATEGORIES.find((c) => c.id === id) || { id, label: id, color: '#64748b' };
@@ -51,24 +52,24 @@ export function renderDashboard(state) {
     '<span class="legend-name">' + s.label + '</span>' +
     '<span class="legend-value">' + money(s.value) + '</span></li>'
   )).join('');
-  // At a glance: the four facts worth knowing before anything else, each
-  // counted live from this month's figures.
-  const everyday = CATEGORIES
-    .filter((c) => c.id !== 'housing' && c.id !== 'savings')
-    .map((c) => ({ label: c.label, value: spent[c.id] || 0 }))
-    .sort((a, b) => b.value - a.value)[0];
-  const novemberTxns = state.transactions.filter((t) => t.date.startsWith(CURRENT_MONTH_KEY));
-  const largest = [...novemberTxns]
-    .filter((t) => t.type === 'expense')
-    .sort((a, b) => b.amount - a.amount)[0];
-  const dueNext = unpaidBills(state)[0];
-  const closest = [...state.goals].sort((a, b) => (b.saved / b.target) - (a.saved / a.target))[0];
+  // How Maple compares with the average US household (BLS 2023, shares of
+  // all spending) and what one small cut would save — counted live from
+  // November's figures, so the strip can never disagree with the ledger.
+  const novSpent = totalSpent(state);
+  const foodShare = percent((spent.groceries || 0) + (spent.dining || 0), novSpent);
+  const housingShare = percent(spent.housing || 0, novSpent);
+  const transportShare = percent(spent.transport || 0, novSpent);
+  const diningCut = Math.round((spent.dining || 0) * 0.25 * 100) / 100;
+  const downPayment = state.goals.find((g) => g.id === 'g03') || state.goals[0];
+  const cutResult = whatIf(spent.dining || 0, 0, 25, 0, downPayment);
+  const subTotals = subscriptionTotals(state);
+  const debtTotal = state.debts.reduce((s, d) => s + Number(d.balance), 0);
   const upcoming = unpaidBills(state).map((b) => (
     '<li class="bill-line"><span>' + escapeHtml(b.name) + '</span><span><strong>' + money(b.amount) + '</strong> · due Nov ' + b.dueDay + '</span></li>'
   )).join('') || '<li class="bill-line">All bills are paid for this month.</li>';
   const recent = [...state.transactions]
     .sort((a, b) => (a.date < b.date ? 1 : -1))
-    .slice(0, 5)
+    .slice(0, 4)
     .map((t) => (
       '<li class="txn-line"><span class="txn-date">' + shortDate(t.date) + '</span>' +
       '<span class="txn-desc">' + escapeHtml(t.description) + '</span>' +
@@ -82,12 +83,9 @@ export function renderDashboard(state) {
     '<h1>Good evening, Maple Household</h1>' +
     '<p class="lede">November so far: what came in, what went out, and what is left.</p>' +
     summaryCards(state) +
-    '<section class="card glance" aria-label="November at a glance"><ul class="glance-list">' +
-    '<li><span class="glance-label">Biggest everyday spend</span><strong>' + everyday.label + ' · ' + money(everyday.value) + '</strong></li>' +
-    '<li><span class="glance-label">Largest single payment</span><strong>' + escapeHtml(largest.description) + ' · ' + money(largest.amount) + '</strong></li>' +
-    '<li><span class="glance-label">Bill still to pay</span><strong>' + (dueNext ? escapeHtml(dueNext.name) + ' · ' + money(dueNext.amount) + ' · due Nov ' + dueNext.dueDay : 'None — all bills paid') + '</strong></li>' +
-    '<li><span class="glance-label">Goal closest to done</span><strong>' + escapeHtml(closest.name) + ' · ' + percent(closest.saved, closest.target) + '% · ' + money(closest.target - closest.saved) + ' to go</strong></li>' +
-    '</ul></section>' +
+    '<section class="card strip" aria-label="How November compares">' +
+    '<p class="strip-line"><strong>How Maple compares (BLS 2023 US avg):</strong> housing 32.9% · food 12.9% · transport 17.0% — Maple ' + housingShare + '% · ' + foodShare + '% · ' + transportShare + '%.</p>' +
+    '<p class="strip-line"><strong>What if:</strong> Dining out −25% saves ' + money(diningCut) + '/mo → House down payment ' + (cutResult.monthsSooner === 1 ? '1 month' : cutResult.monthsSooner + ' months') + ' sooner. <a href="#/insights">Try the sliders on Insights</a></p></section>' +
     '<section class="grid-two dash-main">' +
     '<article class="card"><h2>Spending by category</h2>' +
     '<div class="donut-wrap"><canvas id="donutChart" class="chart donut compact" width="300" height="190" aria-label="Donut chart of spending by category"></canvas>' +
@@ -95,10 +93,11 @@ export function renderDashboard(state) {
     '<article class="card"><h2>Coming up</h2><h3>Bills still to pay</h3>' +
     '<ul class="plain">' + upcoming + '</ul>' +
     '<h3>Savings goals</h3><ul class="plain">' + goalPeek + '</ul>' +
+    '<p class="hint">Subscriptions <strong>' + money(subTotals.monthly) + ' a month</strong> · ' + money(subTotals.cancellable) + ' a month could be cancelled. <a href="#/subscriptions">See subscriptions</a> · Debt: <strong>' + money(debtTotal) + ' owed</strong>. <a href="#/debt">See debt payoff</a></p>' +
     '<p><a class="btn" href="#/bills">See all bills</a> <a class="btn" href="#/goals">See all goals</a></p></article>' +
     '</section>' +
-    '<section class="card"><h2>Recent transactions</h2><ul class="plain">' + recent + '</ul>' +
-    '<p><a class="btn" href="#/transactions">All ' + state.transactions.length + ' transactions · Sep – Nov</a></p></section>'
+    '<section class="card recent-card"><h2>Recent transactions</h2><ul class="plain">' + recent + '</ul>' +
+    '<p><a class="btn" href="#/transactions">All ' + state.transactions.length + ' transactions · Sep – Nov</a> <a class="btn" href="#/backup">Backup &amp; export · CSV · JSON</a></p></section>'
   );
 }
 
@@ -106,6 +105,8 @@ export function renderBudget(state) {
   const spent = spentByCategory(state);
   const plannedTotal = totalPlanned(state);
   const spentTotal = totalSpent(state);
+  const diningCut = Math.round((spent.dining || 0) * 0.25 * 100) / 100;
+  const debtOwed = state.debts.reduce((s, d) => s + Number(d.balance), 0);
   const rows = CATEGORIES.map((c) => {
     const actual = spent[c.id] || 0;
     const remaining = c.id === 'savings' ? null : state.planned[c.id] - actual;
@@ -121,7 +122,7 @@ export function renderBudget(state) {
   }).join('');
   return (
     '<h1>Budget planner</h1>' +
-    '<p class="lede">Set what each part of the household may cost this month, then watch the plan against what was really spent. Change any planned amount — the totals update at once.</p>' +
+    '<p class="lede">Set what each part of the household may cost this month — the totals update at once.</p>' +
     '<section class="cards">' +
     '<article class="card stat"><p class="stat-label">Planned for November</p><p class="stat-value">' + money(plannedTotal) + '</p></article>' +
     '<article class="card stat"><p class="stat-label">Actually spent</p><p class="stat-value">' + money(spentTotal) + '</p></article>' +
@@ -129,7 +130,8 @@ export function renderBudget(state) {
     '</section>' +
     '<section class="card"><table class="budget-table"><thead><tr><th>Category</th><th>Planned</th><th>Actual</th><th>Progress</th></tr></thead><tbody>' +
     rows + '</tbody></table>' +
-    '<p class="hint">Tip: keep housing under a third of income and aim for at least 10% of income into savings.</p></section>'
+    '<p class="hint">Tip: keep housing under a third of income and aim for at least 10% of income into savings.</p></section>' +
+    '<section class="card strip"><p class="strip-line"><strong>What if:</strong> cut Dining out by 25% → save ' + money(diningCut) + ' a month (' + money(diningCut * 12) + ' a year). <a href="#/insights">Try the sliders on Insights</a> · <a href="#/debt">Debt payoff: ' + money(debtOwed) + ' owed</a></p></section>'
   );
 }
 
@@ -166,13 +168,15 @@ export function renderTransactions(state, filter, month) {
   const shownIncome = list.filter((t) => t.type === 'income').reduce((s, t) => s + Number(t.amount), 0);
   return (
     '<h1>Transactions</h1>' +
-    '<p class="lede">Every dollar in and out for September, October and November — ' + state.transactions.length + ' transactions in all. Add a new one, fix a mistake, or filter the list — the dashboard totals change with every edit.</p>' +
-    '<section class="card"><h2>Three months at a glance</h2>' +
-    '<div class="table-wrap"><table class="txn-table"><thead><tr><th>Month</th><th>Transactions</th><th>Income</th><th>Spent</th><th>Left</th></tr></thead><tbody>' +
-    summaryRows +
-    '<tr><td><strong>Sep – Nov total</strong></td><td><strong>' + summaryTotal.count + '</strong></td><td><strong>' + money(summaryTotal.income) + '</strong></td><td><strong>' + money(summaryTotal.spent) + '</strong></td><td><strong>' + money(summaryTotal.left) + '</strong></td></tr>' +
-    '</tbody></table></div>' +
-    '<p class="hint">September and October are closed months; November is still in progress. Every figure here is counted from the rows below.</p></section>' +
+    '<p class="lede">' + state.transactions.length + ' transactions, September to November. Filter the list, or add, edit and delete rows.</p>' +
+    '<section class="card strip"><p class="strip-line"><strong>Three months at a glance:</strong> ' + summaries.map((m) => m.label + ' ' + m.count).join(' · ') + ' — income ' + money(summaryTotal.income) + ' · spent ' + money(summaryTotal.spent) + ' · left ' + money(summaryTotal.left) + '. September and October are closed months; November is still in progress.</p></section>' +
+    '<section class="card"><div class="toolbar"><h2>' + list.length + ' transactions</h2>' +
+    '<span class="toolbar-filters"><label>Month <select id="txnMonth">' + monthOptions + '</select></label>' +
+    '<label>Filter <select id="txnFilter">' + options + '</select></label>' +
+    '<button class="btn small" type="button" id="exportCsvTop">Download CSV</button> <button class="btn small" type="button" id="exportJsonTop">Download JSON backup</button></span></div>' +
+    '<p class="hint">Showing ' + money(shownIncome) + ' in · ' + money(shownSpent) + ' out.</p>' +
+    '<div class="table-wrap"><table class="txn-table"><thead><tr><th>Date</th><th>Description</th><th>Category</th><th>Amount</th><th></th></tr></thead><tbody>' +
+    rows + '</tbody></table></div></section>' +
     '<section class="card"><h2>Add a transaction</h2>' +
     '<form id="txnForm" class="form-grid">' +
     '<input type="hidden" id="txnId" value="">' +
@@ -183,12 +187,12 @@ export function renderTransactions(state, filter, month) {
     '<span class="form-actions"><button class="btn primary" type="submit" id="txnSubmit">Add transaction</button> ' +
     '<button class="btn" type="button" id="txnCancel" hidden>Cancel edit</button></span>' +
     '</form></section>' +
-    '<section class="card"><div class="toolbar"><h2>' + list.length + ' transactions</h2>' +
-    '<span class="toolbar-filters"><label>Month <select id="txnMonth">' + monthOptions + '</select></label>' +
-    '<label>Filter <select id="txnFilter">' + options + '</select></label></span></div>' +
-    '<p class="hint">Showing ' + money(shownIncome) + ' in · ' + money(shownSpent) + ' out.</p>' +
-    '<div class="table-wrap"><table class="txn-table"><thead><tr><th>Date</th><th>Description</th><th>Category</th><th>Amount</th><th></th></tr></thead><tbody>' +
-    rows + '</tbody></table></div></section>' +
+    '<section class="card"><h2>Three months at a glance</h2>' +
+    '<div class="table-wrap"><table class="txn-table"><thead><tr><th>Month</th><th>Transactions</th><th>Income</th><th>Spent</th><th>Left</th></tr></thead><tbody>' +
+    summaryRows +
+    '<tr><td><strong>Sep – Nov total</strong></td><td><strong>' + summaryTotal.count + '</strong></td><td><strong>' + money(summaryTotal.income) + '</strong></td><td><strong>' + money(summaryTotal.spent) + '</strong></td><td><strong>' + money(summaryTotal.left) + '</strong></td></tr>' +
+    '</tbody></table></div>' +
+    '<p class="hint">Every figure here is counted from the rows above.</p></section>' +
     backupCardHtml(state)
   );
 }
@@ -291,25 +295,60 @@ export function renderInsights(state) {
   const saved = spent.savings || 0;
   tips.push('Savings are ' + percent(saved, income) + '% of income. A steady 15% would reach the emergency fund a month sooner.');
   const tipList = tips.map((t) => '<li>' + escapeHtml(t) + '</li>').join('');
+  // Benchmark: Maple's November shares of spending against the average US
+  // household (BLS Consumer Expenditure Surveys 2023, Report 1112), and
+  // the 50/30/20 rule — all counted live from the ledger, never typed in.
+  const benchRows = [
+    ['Housing', spent.housing || 0, '32.9%'],
+    ['Food (groceries + dining out)', (spent.groceries || 0) + (spent.dining || 0), '12.9%'],
+    ['Transport', spent.transport || 0, '17.0%'],
+    ['Health', spent.health || 0, '8.0%'],
+    ['Entertainment', spent.entertainment || 0, '4.7%'],
+  ].map(([label, value, us]) => '<tr><td>' + label + '</td><td>' + percent(value, totalSpent(state)) + '%</td><td>' + us + '</td></tr>').join('');
+  const needs = (spent.housing || 0) + (spent.groceries || 0) + (spent.utilities || 0) + (spent.transport || 0) + (spent.health || 0);
+  const wants = (spent.dining || 0) + (spent.entertainment || 0) + (spent.education || 0) + (spent.other || 0);
+  const needsPct = percent(needs, income);
+  const wantsPct = percent(wants, income);
+  const savingsPct = percent(saved, income);
+  // What-if: two sliders, live from November's dining and entertainment.
+  const defaultGoal = state.goals.find((g) => g.id === 'g03') || state.goals[0];
+  const whatifResult = whatIf(spent.dining || 0, spent.entertainment || 0, 25, 25, defaultGoal);
+  const whatifText = 'Save ' + money(whatifResult.savedMonthly) + ' a month (' + money(whatifResult.savedYearly) + ' a year). At ' + money(whatifResult.newMonthlySaving) + ' a month toward the ' + escapeHtml(defaultGoal.name) + ', it is done in ' + whatifResult.newMonths + ' months instead of ' + whatifResult.baseMonths + ' — ' + (whatifResult.monthsSooner === 1 ? '1 month' : whatifResult.monthsSooner + ' months') + ' sooner.';
+  const goalOptions = state.goals.map((g) => '<option value="' + g.id + '"' + (g.id === defaultGoal.id ? ' selected' : '') + '>' + escapeHtml(g.name) + ' (' + money(g.target - g.saved) + ' to go)</option>').join('');
   return (
     '<h1>Insights</h1>' +
-    '<p class="lede">Where the money actually goes, how November compares with the five months before it, and what December is likely to look like if the last three months keep their pace.</p>' +
+    '<p class="lede">Where the money goes, and how November compares with the US average.</p>' +
     '<section class="cards stats">' +
-    '<article class="card stat"><p class="stat-label">December income · projected</p><p class="stat-value">' + money(projection.income) + '</p><p class="stat-note">Average of Sep – Nov</p></article>' +
-    '<article class="card stat"><p class="stat-label">December spending · projected</p><p class="stat-value">' + money(projection.spent) + '</p><p class="stat-note">Average of Sep – Nov</p></article>' +
-    '<article class="card stat"><p class="stat-label">December left · projected</p><p class="stat-value">' + money(projection.left) + '</p><p class="stat-note">Income minus spending</p></article>' +
-    '<article class="card stat"><p class="stat-label">3-month average spending</p><p class="stat-value">' + money(projection.spent) + '</p><p class="stat-note">Sep ' + money(averages[0].spent) + ' · Oct ' + money(averages[1].spent) + ' · Nov ' + money(averages[2].spent) + '</p></article>' +
+    '<article class="card stat"><p class="stat-label">December income</p><p class="stat-value">' + money(projection.income) + '</p><p class="stat-note">Projected · average of Sep – Nov</p></article>' +
+    '<article class="card stat"><p class="stat-label">December spending</p><p class="stat-value">' + money(projection.spent) + '</p><p class="stat-note">Projected · average of Sep – Nov</p></article>' +
+    '<article class="card stat"><p class="stat-label">December left</p><p class="stat-value">' + money(projection.left) + '</p><p class="stat-note">Projected · income minus spending</p></article>' +
+    '<article class="card stat"><p class="stat-label">3-month average spending</p><p class="stat-value">' + money(projection.spent) + '</p><p class="stat-note">Sep $' + Math.round(averages[0].spent).toLocaleString('en-US') + ' · Oct $' + Math.round(averages[1].spent).toLocaleString('en-US') + ' · Nov $' + Math.round(averages[2].spent).toLocaleString('en-US') + '</p></article>' +
     '</section>' +
     '<section class="grid-two">' +
     '<article class="card"><h2>Spending by category</h2>' +
     '<canvas id="donutChart" class="chart donut" width="320" height="240" aria-label="Donut chart of spending by category"></canvas>' +
-    '<ul class="legend">' + slices.map((s) => (
+    '<ul class="legend two-col">' + slices.slice(0, 5).map((s) => (
       '<li class="legend-row"><span class="dot" style="background:' + s.color + '"></span>' +
-      '<span class="legend-name">' + s.label + '</span><span class="legend-value">' + money(s.value) + ' · ' + percent(s.value, totalSpent(state)) + '%</span></li>'
-    )).join('') + '</ul></article>' +
+      '<span class="legend-name">' + s.label + '</span><span class="legend-value">' + money(s.value) + '</span></li>'
+    )).join('') +
+    '<li class="legend-row"><span class="dot" style="background:#94a3b8"></span>' +
+    '<span class="legend-name">Other 5 categories</span><span class="legend-value">' + money(slices.slice(5).reduce((s, x) => s + x.value, 0)) + '</span></li></ul></article>' +
     '<article class="card"><h2>Income vs spending · Jun – Nov</h2>' +
     '<canvas id="trendChart" class="chart bars" width="520" height="260" aria-label="Bar chart of income and spending for June to November"></canvas>' +
     '<p class="hint">Green bars are income, amber bars are spending. September, October and November are counted from the transaction ledger; June to August are the household’s earlier months.</p></article>' +
+    '</section>' +
+    '<section class="grid-two">' +
+    '<article class="card"><h2>How Maple compares</h2>' +
+    '<p class="hint">Shares of all November spending. US figures: U.S. Bureau of Labor Statistics, Consumer Expenditure Surveys 2023, Report 1112 (Dec 2024) — the average household spent $77,280 a year: housing $25,436, food $9,985, transportation $13,174, healthcare $6,159, entertainment $3,635.</p>' +
+    '<div class="table-wrap"><table class="txn-table"><thead><tr><th></th><th>Maple · Nov</th><th>US average · 2023</th></tr></thead><tbody>' +
+    benchRows + '</tbody></table></div>' +
+    '<p class="hint">The 50/30/20 rule (Elizabeth Warren &amp; Amelia Warren Tyagi, All Your Worth, 2005): needs 50% of income, wants 30%, savings 20%. Maple in November: needs ' + needsPct + '%, wants ' + wantsPct + '%, savings ' + savingsPct + '%.</p></article>' +
+    '<article class="card"><h2>What if we spent a little less?</h2>' +
+    '<p class="hint">Move the sliders — the saving and the goal date update at once. The household already saves ' + money(BASE_MONTHLY_SAVING) + ' a month; the cut adds to it.</p>' +
+    '<label class="slider-label">Dining out: cut <strong id="whatifDiningVal">25%</strong> (now ' + money(spent.dining || 0) + ' a month)<input id="whatifDining" type="range" min="0" max="100" step="5" value="25"></label>' +
+    '<label class="slider-label">Entertainment: cut <strong id="whatifEntVal">25%</strong> (now ' + money(spent.entertainment || 0) + ' a month)<input id="whatifEnt" type="range" min="0" max="100" step="5" value="25"></label>' +
+    '<label class="slider-label">Put the saving toward <select id="whatifGoal">' + goalOptions + '</select></label>' +
+    '<p id="whatifResult" role="status">' + whatifText + '</p></article>' +
     '</section>' +
     '<section class="card"><h2>Plan vs actual, every category</h2>' +
     '<div class="table-wrap"><table class="txn-table"><thead><tr><th>Category</th><th>Actual</th><th>Planned</th><th>Used</th></tr></thead><tbody>' +
